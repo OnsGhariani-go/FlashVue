@@ -1,7 +1,7 @@
 <template>
   <footer class="site-footer">
     <div class="container">
-      FlashVue : Votre mémoire, boostée par Vue.js
+      FlashVue — Apprendre, réviser, réussir
     </div>
   </footer>
 </template>

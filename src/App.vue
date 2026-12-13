@@ -1,376 +1,314 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
+import './style.css'
 import AppHeader from './components/AppHeader.vue'
+import RevisionManager from './components/RevisionManager.vue'
 import FlashCard from './components/FlashCard.vue'
 import AppFooter from './components/AppFooter.vue'
 
-const quotasPaliers = {
-  1: 3,
-  2: 5,
-  3: 10
-}
+const KEY_CHAPITRES = 'flashvue_chapitres_v4'
+const KEY_CARDS = 'flashvue_cards_v4'
 
-const cards = ref([
-  { id: 1, question: 'On utilise quoi pour faire liaison Bidirectionelle ?', reponse: 'On utilise v-model', palier: 1, favori: false },
-  { id: 2, question: 'V_Show sert a quoi ?', reponse: 'Masquer ou afficher les elements dans le DOM', palier: 1, favori: false },
-  { id: 3, question: 'Rôle de ref() dans Vue.js ?', reponse: 'Créer une donnée réactive', palier: 1, favori: false },
-  { id: 4, question: 'Comment afficher une donnée dans un template Vue ?', reponse: 'Avec les doubles accolades {{ }}', palier: 1, favori: false },
-  { id: 5, question: 'Quel hook s’exécute au chargement d’un composant ?', reponse: 'onMounted()', palier: 1, favori: false },
-  { id: 6, question: 'V-Bind sert a quoi ?', reponse: 'Lié à une propriété d’un élément DOM', palier: 2, favori: false }
-])
+// 'revisions' | 'flashcards' | 'favoris'
+const vueActive = ref('revisions')
+const chapitres = ref([])
+const cards = ref([])
 
-const palierActuel = ref(1)
-const maxPalierAtteint = ref(1)
-const indexEtape = ref(0)
-const afficherFormulaire = ref(false)
-const modeFavoris = ref(false)
-const palierValide = ref(false)
-const menuPaliersOuvert = ref(false)
+const chapitreFiltreId = ref('tous')
+const indexCarteCourante = ref(0)
+const afficherFormCarte = ref(false)
 
 const nouvelleQuestion = ref('')
 const nouvelleReponse = ref('')
+const chapitreCibleId = ref('')
 
-const listePaliersDisponibles = computed(() =>
-  Object.keys(quotasPaliers).map(Number)
-)
+onMounted(() => {
+  try {
+    const savedChap = localStorage.getItem(KEY_CHAPITRES)
+    const savedCards = localStorage.getItem(KEY_CARDS)
+    if (savedChap) chapitres.value = JSON.parse(savedChap)
+    if (savedCards) cards.value = JSON.parse(savedCards)
+  } catch (err) {
+    console.error('Erreur lecture localStorage:', err)
+  }
 
-const cartesDuPalier = computed(() =>
-  cards.value.filter(c => c.palier === palierActuel.value)
-)
+  if (chapitres.value.length > 0) {
+    chapitreCibleId.value = chapitres.value[0].id
+  }
+})
 
-const carteCourante = computed(() =>
-  cartesDuPalier.value[indexEtape.value] ?? null
-)
+watch(chapitres, (val) => {
+  localStorage.setItem(KEY_CHAPITRES, JSON.stringify(val))
+}, { deep: true })
 
-const listeFavoris = computed(() =>
-  cards.value.filter(c => c.favori)
-)
+watch(cards, (val) => {
+  localStorage.setItem(KEY_CARDS, JSON.stringify(val))
+}, { deep: true })
 
-const totalFavoris = computed(() => listeFavoris.value.length)
+watch(chapitreFiltreId, () => {
+  indexCarteCourante.value = 0
+})
 
-const quotaCourant = computed(() =>
-  quotasPaliers[palierActuel.value] ?? 0
-)
+function ajouterChapitre({ matiere, chapitre }) {
+  const nouveau = {
+    id: Date.now(),
+    matiere,
+    chapitre
+  }
+  chapitres.value.push(nouveau)
+  if (!chapitreCibleId.value) {
+    chapitreCibleId.value = nouveau.id
+  }
+}
 
-const nbCartesActuelles = computed(() =>
-  cartesDuPalier.value.length
-)
+function supprimerChapitre(id) {
+  chapitres.value = chapitres.value.filter(c => c.id !== id)
+  cards.value = cards.value.filter(card => card.chapitreId !== id)
+  if (chapitreFiltreId.value === id) chapitreFiltreId.value = 'tous'
+  if (chapitreCibleId.value === id) chapitreCibleId.value = chapitres.value[0]?.id || ''
+  indexCarteCourante.value = 0
+}
 
-const cartesManquantes = computed(() =>
-  Math.max(0, quotaCourant.value - nbCartesActuelles.value)
-)
-
-const quotaAtteint = computed(() =>
-  nbCartesActuelles.value >= quotaCourant.value
-)
-
-const peutPasserPalier = computed(() =>
-  palierValide.value &&
-  palierActuel.value < listePaliersDisponibles.value.length
-)
-
-function traiterReponse(reussite) {
-  if (palierValide.value || !carteCourante.value) return
-
-  if (!reussite) {
-    alert(`Mauvaise réponse ! Vous recommencez le Palier ${palierActuel.value} depuis le début.`)
-    indexEtape.value = 0
+function ouvrirFormCarte(idChapitre = null) {
+  if (chapitres.value.length === 0) {
+    vueActive.value = 'revisions'
     return
   }
-
-  indexEtape.value++
-
-  if (indexEtape.value >= cartesDuPalier.value.length) {
-    if (!quotaAtteint.value) {
-      alert(`Vous avez révisé toutes les cartes, mais il faut au moins ${quotaCourant.value} cartes au Palier ${palierActuel.value}. Ajoutez encore ${cartesManquantes.value} carte(s).`)
-      indexEtape.value = 0
-      return
-    }
-
-    palierValide.value = true
-
-    maxPalierAtteint.value = Math.min(
-      Math.max(maxPalierAtteint.value, palierActuel.value + 1),
-      listePaliersDisponibles.value.length
-    )
-  }
+  chapitreCibleId.value = idChapitre || chapitreCibleId.value || chapitres.value[0].id
+  nouvelleQuestion.value = ''
+  nouvelleReponse.value = ''
+  afficherFormCarte.value = true
 }
 
-function changerPalier(palier) {
-  if (
-    !listePaliersDisponibles.value.includes(palier) ||
-    palier > maxPalierAtteint.value
-  ) return
-
-  palierActuel.value = palier
-  indexEtape.value = 0
-  palierValide.value = false
-  modeFavoris.value = false
-  menuPaliersOuvert.value = false
-}
-
-function passerPalierSuivant() {
-  if (!peutPasserPalier.value) return
-
-  palierActuel.value++
-  indexEtape.value = 0
-  palierValide.value = false
-  menuPaliersOuvert.value = false
-}
-
-function recommencerPalier() {
-  indexEtape.value = 0
-  palierValide.value = false
-}
-
-function ajouterCarte() {
-  const question = nouvelleQuestion.value.trim()
-  const reponse = nouvelleReponse.value.trim()
-
-  if (!question || !reponse) return
+function enregistrerCarte() {
+  const q = nouvelleQuestion.value.trim()
+  const r = nouvelleReponse.value.trim()
+  const cId = Number(chapitreCibleId.value)
+  if (!q || !r || !cId) return
 
   cards.value.push({
     id: Date.now(),
-    question,
-    reponse,
-    palier: palierActuel.value,
-    favori: false
+    chapitreId: cId,
+    question: q,
+    answer: r,
+    acquise: false,
+    isFavorite: false
   })
 
   nouvelleQuestion.value = ''
   nouvelleReponse.value = ''
-  afficherFormulaire.value = false
+  afficherFormCarte.value = false
+  chapitreFiltreId.value = cId
+  vueActive.value = 'flashcards'
+  indexCarteCourante.value = Math.max(0, cartesSelectionnees.value.length - 1)
 }
 
-function supprimerCarte(id) {
-  if (!confirm('Voulez-vous vraiment supprimer cette flashcard ?')) return
+function marquerAcquise(cardId, etat = true) {
+  const card = cards.value.find(c => c.id === cardId)
+  if (card) card.acquise = etat
+}
 
-  const indexSupprime = cartesDuPalier.value.findIndex(c => c.id === id)
+function toggleFavori(cardId) {
+  const card = cards.value.find(c => c.id === cardId)
+  if (card) card.isFavorite = !card.isFavorite
+}
 
-  cards.value = cards.value.filter(c => c.id !== id)
-
-  if (indexSupprime !== -1) {
-    if (indexSupprime < indexEtape.value) {
-      indexEtape.value--
-    }
-
-    indexEtape.value = Math.max(
-      0,
-      Math.min(indexEtape.value, cartesDuPalier.value.length - 1)
-    )
-
-    palierValide.value = false
+function supprimerCarte(cardId) {
+  cards.value = cards.value.filter(c => c.id !== cardId)
+  if (indexCarteCourante.value >= cartesSelectionnees.value.length) {
+    indexCarteCourante.value = Math.max(0, cartesSelectionnees.value.length - 1)
   }
 }
 
-function basculerFavori(id) {
-  const carte = cards.value.find(c => c.id === id)
-
-  if (carte) {
-    carte.favori = !carte.favori
-  }
+function ouvrirChapitreDansFlashcards(chapitreId) {
+  chapitreFiltreId.value = chapitreId
+  indexCarteCourante.value = 0
+  vueActive.value = 'flashcards'
 }
+
+function estChapitreTermine(chapitreId) {
+  const cartesChap = cards.value.filter(c => c.chapitreId === chapitreId)
+  return cartesChap.length > 0 && cartesChap.every(c => c.acquise)
+}
+
+const cartesSelectionnees = computed(() => {
+  let liste = cards.value
+  if (vueActive.value === 'favoris') {
+    liste = liste.filter(c => c.isFavorite)
+  }
+  if (chapitreFiltreId.value !== 'tous') {
+    liste = liste.filter(c => c.chapitreId === Number(chapitreFiltreId.value))
+  }
+  return liste
+})
+
+const carteCourante = computed(() => {
+  return cartesSelectionnees.value[indexCarteCourante.value] || null
+})
+
+const totalAcquises = computed(() => cards.value.filter(c => c.acquise).length)
+const totalFavoris = computed(() => cards.value.filter(c => c.isFavorite).length)
 </script>
 
 <template>
-  <div class="app">
+  <div>
     <AppHeader
-      :modeFavoris="modeFavoris"
-      @toggle-form="afficherFormulaire = !afficherFormulaire"
-      @toggle-favoris="modeFavoris = !modeFavoris"
+      :vue-active="vueActive"
+      :total-favoris="totalFavoris"
+      :peut-ajouter-carte="chapitres.length > 0"
+      @changer-vue="vueActive = $event"
+      @ouvrir-ajout="ouvrirFormCarte()"
     />
 
-    <main class="container main-content">
-      <div v-if="!modeFavoris" class="trophy-nav-container">
+    <main class="main-content container">
+      <nav class="paliers-nav">
+        <span class="nav-label">Navigation :</span>
         <button
           type="button"
-          class="btn-trophy"
-          @click="menuPaliersOuvert = !menuPaliersOuvert"
+          class="btn-palier-tab"
+          :class="{ active: vueActive === 'revisions' }"
+          @click="vueActive = 'revisions'"
         >
-          Palier actuel : {{ palierActuel }} ▾
+          Matières &amp; Chapitres
         </button>
+        <button
+          type="button"
+          class="btn-palier-tab"
+          :class="{ active: vueActive === 'flashcards' }"
+          @click="vueActive = 'flashcards'"
+        >
+          Flashcards ({{ totalAcquises }}/{{ cards.length }})
+        </button>
+        <button
+          type="button"
+          class="btn-palier-tab"
+          :class="{ active: vueActive === 'favoris' }"
+          @click="vueActive = 'favoris'"
+        >
+          ★ Favoris ({{ totalFavoris }})
+        </button>
+      </nav>
 
-        <div v-if="menuPaliersOuvert" class="trophy-dropdown">
-          <p class="dropdown-title">Paliers débloqués :</p>
-
-          <button
-            v-for="p in listePaliersDisponibles"
-            :key="p"
-            type="button"
-            class="dropdown-item"
-            :class="{
-              active: palierActuel === p,
-              locked: p > maxPalierAtteint
-            }"
-            :disabled="p > maxPalierAtteint"
-            @click="changerPalier(p)"
-          >
-            <span>Palier {{ p }} ({{ quotasPaliers[p] }} cartes)</span>
-            <span>
-              {{ p > maxPalierAtteint ? '🔒' : p === palierActuel ? 'En cours' : '⭐ Débloqué' }}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      <section v-if="afficherFormulaire" class="form-section">
-        <h3>Ajouter une carte au Palier {{ palierActuel }}</h3>
-
-        <form @submit.prevent="ajouterCarte">
+      <section v-if="afficherFormCarte" class="form-section">
+        <h2>Nouvelle Flashcard</h2>
+        <form @submit.prevent="enregistrerCarte">
           <div class="form-group">
-            <label for="question">Question :</label>
-            <input
-              id="question"
-              v-model="nouvelleQuestion"
-              type="text"
-              placeholder="Entrez la question"
-              required
-            />
+            <label>Matière &amp; Chapitre</label>
+            <select v-model="chapitreCibleId" required>
+              <option v-for="chap in chapitres" :key="chap.id" :value="chap.id">
+                {{ chap.matiere }} — {{ chap.chapitre }}
+              </option>
+            </select>
           </div>
 
           <div class="form-group">
-            <label for="reponse">Réponse :</label>
+            <label>Question</label>
             <textarea
-              id="reponse"
+              v-model="nouvelleQuestion"
+              rows="2"
+              placeholder="Saisissez votre question..."
+              required
+            ></textarea>
+          </div>
+
+          <div class="form-group">
+            <label>Réponse attendue</label>
+            <textarea
               v-model="nouvelleReponse"
-              placeholder="Entrez la réponse"
               rows="3"
+              placeholder="Saisissez la réponse..."
               required
             ></textarea>
           </div>
 
           <div class="form-actions">
-            <button type="submit" class="btn-primary">Ajouter</button>
-            <button
-              type="button"
-              class="btn-secondary"
-              @click="afficherFormulaire = false"
-            >
+            <button type="submit" class="btn-primary">Enregistrer</button>
+            <button type="button" class="btn-secondary" @click="afficherFormCarte = false">
               Annuler
             </button>
           </div>
         </form>
       </section>
 
-      <section v-if="modeFavoris">
-        <div class="palier-header">
-          <h2>⭐ Mes flashcards favorites</h2>
-          <span class="badge-palier">{{ totalFavoris }} carte(s)</span>
-        </div>
-
-        <div v-if="listeFavoris.length" class="favoris-grid">
-          <FlashCard
-            v-for="carte in listeFavoris"
-            :key="carte.id"
-            :card="carte"
-            @supprimer="supprimerCarte"
-            @favori="basculerFavori"
-          />
-        </div>
-
-        <div v-else class="empty-state">
-          <p>Aucune carte dans vos favoris pour l'instant.</p>
-        </div>
-      </section>
+      <RevisionManager
+        v-if="vueActive === 'revisions'"
+        :chapitres="chapitres"
+        :cards="cards"
+        @ajouter-chapitre="ajouterChapitre"
+        @supprimer-chapitre="supprimerChapitre"
+        @ouvrir-chapitre="ouvrirChapitreDansFlashcards"
+        @ajouter-carte="ouvrirFormCarte"
+      />
 
       <section v-else>
-        <div v-if="cartesDuPalier.length">
-          <div class="palier-header">
-            <h2>🏆 Palier {{ palierActuel }}</h2>
-            <span
-              class="badge-palier"
-              :class="{
-                'quota-ok': quotaAtteint,
-                'quota-warning': !quotaAtteint
-              }"
-            >
-              {{ nbCartesActuelles }} / {{ quotaCourant }} cartes requises
-            </span>
+        <div class="palier-header">
+          <div class="form-group" style="margin: 0; min-width: 220px;">
+            <select v-model="chapitreFiltreId">
+              <option value="tous">Tous les chapitres</option>
+              <option v-for="chap in chapitres" :key="chap.id" :value="chap.id">
+                {{ chap.matiere }} — {{ chap.chapitre }}
+                {{ estChapitreTermine(chap.id) ? '✓ Terminé' : '' }}
+              </option>
+            </select>
           </div>
 
-          <div class="stepper-wrapper">
-            <div
-              v-for="(carte, index) in cartesDuPalier"
-              :key="carte.id"
-              class="step-item"
-            >
-              <div
-                class="step-circle"
-                :class="{
-                  completed: index < indexEtape,
-                  active: index === indexEtape && !palierValide
-                }"
-              >
-                {{ index < indexEtape ? '✓' : index + 1 }}
-              </div>
-
-              <div
-                v-if="index < cartesDuPalier.length - 1"
-                class="step-line"
-                :class="{ completed: index < indexEtape }"
-              ></div>
-            </div>
-          </div>
-
-          <div v-if="cartesManquantes > 0" class="quota-alert">
-            <p>
-              💡 <strong>Objectif du palier :</strong>
-              Il manque encore <strong>{{ cartesManquantes }} carte(s)</strong>
-              pour compléter ce palier. Cliquez sur
-              <em>« Nouvelle carte »</em> pour enrichir votre session.
-            </p>
-          </div>
-
-          <section v-if="!palierValide && carteCourante">
-            <FlashCard
-              :card="carteCourante"
-              @repondre="traiterReponse"
-              @supprimer="supprimerCarte"
-              @favori="basculerFavori"
-            />
-          </section>
-
-          <section v-else-if="palierValide" class="results-card">
-            <h2>Félicitations ! 🎉</h2>
-            <p>
-              Vous avez validé toutes les cartes du
-              <strong>Palier {{ palierActuel }}</strong> !
-            </p>
-
-            <div class="results-buttons">
-              <button
-                v-if="peutPasserPalier"
-                type="button"
-                class="btn-primary"
-                @click="passerPalierSuivant"
-              >
-                Passer au palier suivant
-              </button>
-
-              <button
-                type="button"
-                class="btn-secondary"
-                @click="recommencerPalier"
-              >
-                Revoir ce palier
-              </button>
-            </div>
-
-            <p v-if="!peutPasserPalier" class="success-message">
-              🏆 Bravo ! Vous avez terminé tous les paliers.
-            </p>
-          </section>
+          <span
+            class="badge-palier"
+            :class="cartesSelectionnees.length > 0 ? 'quota-ok' : 'quota-warning'"
+          >
+            {{ cartesSelectionnees.length }} carte(s)
+          </span>
         </div>
 
+        <div v-if="cartesSelectionnees.length > 0" class="stepper-wrapper">
+          <div
+            v-for="(c, idx) in cartesSelectionnees"
+            :key="c.id"
+            class="step-item"
+          >
+            <button
+              type="button"
+              class="step-circle"
+              :class="{
+                active: idx === indexCarteCourante,
+                completed: c.acquise
+              }"
+              @click="indexCarteCourante = idx"
+            >
+              {{ idx + 1 }}
+            </button>
+            <div
+              v-if="idx < cartesSelectionnees.length - 1"
+              class="step-line"
+              :class="{ completed: c.acquise }"
+            ></div>
+          </div>
+        </div>
+
+        <FlashCard
+          v-if="carteCourante"
+          :card="carteCourante"
+          :chapitre="chapitres.find(c => c.id === carteCourante.chapitreId)"
+          @valider-acquise="marquerAcquise($event, true)"
+          @reinitialiser="marquerAcquise($event, false)"
+          @toggle-favori="toggleFavori"
+          @supprimer="supprimerCarte"
+        />
+
         <div v-else class="empty-state">
-          <h2>Palier {{ palierActuel }} vide !</h2>
-          <p>Créez une nouvelle flashcard pour commencer à réviser.</p>
+          <p v-if="chapitres.length === 0">
+            Ajoutez d'abord une matière et un chapitre dans <strong>Matières &amp; Chapitres</strong>.
+          </p>
+          <p v-else>
+            Aucune flashcard dans cette sélection pour le moment.
+          </p>
           <button
+            v-if="chapitres.length > 0"
             type="button"
             class="btn-primary"
-            @click="afficherFormulaire = true"
+            @click="ouvrirFormCarte(chapitreFiltreId !== 'tous' ? chapitreFiltreId : null)"
           >
-            + Nouvelle carte
+            + Créer une flashcard
           </button>
         </div>
       </section>
@@ -379,4 +317,3 @@ function basculerFavori(id) {
     <AppFooter />
   </div>
 </template>
-
